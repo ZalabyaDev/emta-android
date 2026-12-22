@@ -123,7 +123,8 @@ chmod +x gradlew
 
 AAB=app/build/outputs/bundle/release/app-release.aab
 if [ "$SIGNED" = yes ]; then
-  jarsigner -verify "$AAB" | grep -q "jar verified"
+  VERIFY="$(jarsigner -verify "$AAB")"
+  grep -q "jar verified" <<< "$VERIFY"
   echo "The Play bundle is signed."
 fi
 if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "signed=$SIGNED" >> "$GITHUB_OUTPUT"; fi
