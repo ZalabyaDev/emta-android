@@ -16,8 +16,15 @@ npx cap add android
 
 echo "== 3. Version number (each build gets a higher one, which Google Play needs)"
 RUN="${GITHUB_RUN_NUMBER:-1}"
-sed -i "s/versionCode 1\$/versionCode ${RUN}/; s/versionName \"1.0\"/versionName \"0.10.${RUN}\"/" android/app/build.gradle
+APP_VERSION="$(sed -n "s/^var APP_VERSION = '\([0-9.]*\)'.*/\1/p" www/index.html)"
+test -n "$APP_VERSION"
+sed -i "s/versionCode 1\$/versionCode ${RUN}/; s/versionName \"1.0\"/versionName \"${APP_VERSION}\"/" android/app/build.gradle
 grep -n "versionCode\|versionName" android/app/build.gradle
+
+echo "== 3b. Target Android 16 (API 36), which Google Play has required since 31 August 2026"
+sed -i "s/compileSdkVersion = [0-9]*/compileSdkVersion = 36/; s/targetSdkVersion = [0-9]*/targetSdkVersion = 36/" android/variables.gradle
+grep -q "compileSdkVersion = 36" android/variables.gradle
+grep -q "targetSdkVersion = 36" android/variables.gradle
 
 echo "== 4. Permissions: location (prayer times) and on-time reminders"
 M=android/app/src/main/AndroidManifest.xml
@@ -79,7 +86,45 @@ android {
 }
 GRADLE
 
-echo "== 9. Build the APK"
+echo "== 9. Release signing for Google Play (the key lives only in GitHub's encrypted secrets)"
+SIGNED=no
+if [ -n "${UPLOAD_KEYSTORE_BASE64:-}" ] && [ -n "${UPLOAD_KEYSTORE_PASSWORD:-}" ]; then
+  SIGNED=yes
+  export UPLOAD_KEYSTORE_FILE="${RUNNER_TEMP:-/tmp}/emta-upload.p12"
+  trap 'rm -f "$UPLOAD_KEYSTORE_FILE"' EXIT
+  printf '%s' "$UPLOAD_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$UPLOAD_KEYSTORE_FILE"
+  cat >> android/app/build.gradle <<'GRADLE'
+
+android {
+    signingConfigs {
+        release {
+            storeFile file(System.getenv("UPLOAD_KEYSTORE_FILE"))
+            storeType "PKCS12"
+            storePassword System.getenv("UPLOAD_KEYSTORE_PASSWORD")
+            keyAlias "upload"
+            keyPassword System.getenv("UPLOAD_KEYSTORE_PASSWORD")
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+        }
+    }
+}
+GRADLE
+else
+  echo "No upload key set, so the Play bundle will be unsigned (a build check only)."
+fi
+
+echo "== 10. Build the test APK and the Google Play bundle"
 cd android
 chmod +x gradlew
-./gradlew assembleDebug --no-daemon
+./gradlew assembleDebug bundleRelease --no-daemon
+
+AAB=app/build/outputs/bundle/release/app-release.aab
+if [ "$SIGNED" = yes ]; then
+  VERIFY="$(jarsigner -verify "$AAB")"
+  grep -q "jar verified" <<< "$VERIFY"
+  echo "The Play bundle is signed."
+fi
+if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "signed=$SIGNED" >> "$GITHUB_OUTPUT"; fi
