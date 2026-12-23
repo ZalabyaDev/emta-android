@@ -22,6 +22,9 @@ sed -i "s/versionCode 1\$/versionCode ${RUN}/; s/versionName \"1.0\"/versionName
 grep -n "versionCode\|versionName" android/app/build.gradle
 
 echo "== 3b. Target Android 16 (API 36), which Google Play has required since 31 August 2026"
+# Play's automatic protection needs Android 7 (API 24) or newer.
+sed -i "s/minSdkVersion = [0-9]*/minSdkVersion = 24/" android/variables.gradle
+grep -q "minSdkVersion = 24" android/variables.gradle
 sed -i "s/compileSdkVersion = [0-9]*/compileSdkVersion = 36/; s/targetSdkVersion = [0-9]*/targetSdkVersion = 36/" android/variables.gradle
 grep -q "compileSdkVersion = 36" android/variables.gradle
 grep -q "targetSdkVersion = 36" android/variables.gradle
@@ -122,6 +125,11 @@ chmod +x gradlew
 ./gradlew assembleDebug bundleRelease --no-daemon
 
 AAB=app/build/outputs/bundle/release/app-release.aab
+MANIFEST="$(find app/build/intermediates/bundle_manifest app/build/intermediates/merged_manifest* -name AndroidManifest.xml -path '*elease*' 2>/dev/null | head -1)"
+echo "Release manifest: $MANIFEST"
+grep -E 'android:(versionCode|versionName|minSdkVersion|targetSdkVersion)=' "$MANIFEST"
+grep -q 'android:minSdkVersion="24"' "$MANIFEST"
+grep -q 'android:targetSdkVersion="36"' "$MANIFEST"
 if [ "$SIGNED" = yes ]; then
   VERIFY="$(jarsigner -verify "$AAB")"
   grep -q "jar verified" <<< "$VERIFY"
